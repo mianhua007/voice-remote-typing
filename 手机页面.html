@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#f4f5f7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="语音输入">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/icon.svg">
+<title>语音输入</title>
+<style>
+:root{
+  --bg:#f4f5f7;
+  --card:#ffffff;
+  --line:#e4e7ec;
+  --line2:#e2e6ec;
+  --line3:#f0f2f5;
+  --green:#0f9f74;
+  --green-deep:#0d7f5d;
+  --green-bg:#e9f7f1;
+  --green-line:#cfeade;
+  --ink:#1f2329;
+  --text:#4b5563;
+  --muted:#8a919c;
+  --red:#d64545;
+  --red-bg:#fdf0ef;
+  --red-line:#f2d5d2;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{
+  min-height:100vh;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;
+  font-size:13px;
+  -webkit-font-smoothing:antialiased;
+  user-select:none;
+  display:flex;flex-direction:column;
+}
+
+/* ---------- 顶栏 ---------- */
+.bar{
+  background:var(--card);
+  border-bottom:1px solid var(--line);
+  position:sticky;top:0;z-index:10;
+  padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;
+}
+.bar-in{
+  max-width:720px;margin:0 auto;width:100%;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.logo{
+  width:32px;height:32px;border-radius:9px;background:var(--green);
+  display:flex;align-items:center;justify-content:center;flex:0 0 auto;
+}
+.logo svg{width:18px;height:18px}
+.app-name{font-size:15px;font-weight:600;color:var(--ink);letter-spacing:.01em;line-height:1.25}
+.app-sub{font-size:11.5px;color:var(--muted);margin-top:3px;line-height:1.2}
+
+.badge{
+  display:inline-flex;align-items:center;gap:5px;
+  font-size:12px;font-weight:500;color:var(--green-deep);
+  background:var(--green-bg);border:1px solid var(--green-line);
+  padding:4px 10px;border-radius:999px;white-space:nowrap;flex:0 0 auto;
+  transition:color .25s,background .25s,border-color .25s;
+}
+.badge .bd{width:6px;height:6px;border-radius:50%;background:var(--green-deep);transition:background .25s}
+.badge.off{color:#a3574f;background:var(--red-bg);border-color:var(--red-line)}
+.badge.off .bd{background:#c25b52}
+
+/* ---------- 主体 ---------- */
+.main{
+  max-width:720px;margin:0 auto;width:100%;
+  padding:14px 14px calc(env(safe-area-inset-bottom) + 24px);
+  display:flex;flex-direction:column;gap:12px;
+  flex:1 1 auto;
+}
+
+.card{
+  background:var(--card);
+  border:1px solid var(--line2);
+  border-radius:12px;
+  padding:16px;
+  box-shadow:0 2px 10px rgba(16,24,40,.05);
+}
+
+/* 状态 */
+.status{display:flex;align-items:center;gap:8px}
+.sdot{
+  width:7px;height:7px;border-radius:50%;background:#c9ced6;flex:0 0 auto;
+  transition:background .25s,box-shadow .25s;
+}
+.sdot.on{background:var(--green);box-shadow:0 0 0 3px rgba(15,159,116,.14)}
+.sdot.rec{background:var(--red);box-shadow:0 0 0 3px rgba(214,69,69,.14);animation:blink 1.3s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
+.stitle{font-size:17px;font-weight:600;color:var(--ink);letter-spacing:.01em;line-height:1.3}
+.stip{font-size:12.5px;color:var(--muted);line-height:1.65;margin-top:6px}
+.stip.err{color:#b8443c}
+
+/* 主按钮 */
+.primary{
+  display:block;width:100%;height:56px;margin-top:18px;
+  border:0;border-radius:10px;
+  background:var(--green);color:#fff;
+  font-family:inherit;font-size:16px;font-weight:600;letter-spacing:.02em;
+  box-shadow:0 1px 2px rgba(15,159,116,.3);
+  transition:background .2s ease,box-shadow .2s ease,transform .08s ease,color .2s ease;
+}
+.primary:active{transform:scale(.988)}
+.primary.rec{background:#0b8763;box-shadow:0 1px 2px rgba(11,135,99,.3)}
+.primary:disabled{background:#eef0f3;color:#a4abb5;box-shadow:none;transform:none}
+.primary{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+
+/* 会话信息 */
+.sec{font-size:13px;font-weight:600;color:var(--ink);letter-spacing:.01em;margin-bottom:6px}
+.kv{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  height:36px;font-size:13px;
+  border-top:1px solid var(--line3);
+}
+.kv:first-of-type{border-top:0}
+.kv span{color:var(--muted);font-size:12.5px;flex:0 0 auto}
+.kv b{
+  color:var(--text);font-weight:500;
+  font-variant-numeric:tabular-nums;letter-spacing:.01em;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+
+.foot{font-size:11.5px;color:var(--muted);line-height:1.75;padding:0 2px;margin-top:auto}
+
+.notice{
+  background:var(--green-bg);border:1px solid var(--green-line);color:var(--green-deep);
+  font-size:12.5px;line-height:1.65;padding:10px 12px;border-radius:10px;
+}
+
+/* 平板或浏览器开了「电脑版网页」时会按宽视口渲染，这里放宽上限，避免整页缩成窄窄一条 */
+@media (min-width:600px){
+  .bar-in{max-width:720px}
+  .main{max-width:720px;padding-left:18px;padding-right:18px}
+  .stitle{font-size:18px}
+  .primary{height:58px;font-size:16.5px}
+  .card{padding:18px}
+  .kv{height:40px}
+  .app-name{font-size:16px}
+}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="9" y="2" width="6" height="12" rx="3"/>
+          <path d="M5 11a7 7 0 0 0 14 0"/>
+          <line x1="12" y1="18" x2="12" y2="22"/>
+        </svg>
+      </div>
+      <div>
+        <div class="app-name">语音输入</div>
+        <div class="app-sub">手机 → 电脑 · 输入法语音</div>
+      </div>
+    </div>
+    <div class="badge" id="badge"><span class="bd"></span><span id="badgeText">已连接</span></div>
+  </div>
+</div>
+
+<div class="main">
+
+  <div class="notice" id="notice" hidden></div>
+
+  <section class="card">
+    <div class="status">
+      <span class="sdot on" id="sdot"></span>
+      <span class="stitle" id="stitle">待命</span>
+    </div>
+    <div class="stip" id="stip">点一下开始收音，说完再点一下自动发送</div>
+    <button class="primary" id="b">开始说话</button>
+  </section>
+
+  <section class="card">
+    <div class="sec">会话</div>
+    <div class="kv"><span>上次触发</span><b id="last">—</b></div>
+    <div class="kv"><span>目标地址</span><b id="host">—</b></div>
+    <div class="kv"><span>发送方式</span><b>识别后自动回车</b></div>
+  </section>
+
+  <section class="card">
+    <div class="sec">添加到桌面</div>
+    <div class="stip" id="addHint">在浏览器里打开本页，即可添加到手机桌面。</div>
+  </section>
+
+  <section class="card">
+    <div class="sec">电脑端快捷键</div>
+    <div class="kv"><span>按住说话</span><b>Ctrl + Win</b></div>
+    <div class="kv"><span>切换式</span><b>Ctrl + Win + Shift</b></div>
+  </section>
+
+  <p class="foot">电脑端服务需保持运行。首次收音有几秒延迟，属正常现象。</p>
+
+</div>
+
+<script>
+/* 有些手机浏览器会以「电脑版网页」模式按宽视口渲染，页面被缩成窄窄一条。
+   这里检测到「窄屏 + 宽视口」时，强制按接近手机宽度重新布局，并给出提示。 */
+(function(){
+  var mv = document.querySelector('meta[name="viewport"]');
+  var sw = window.screen ? window.screen.width : 0;
+  var narrowScreen = sw > 0 && sw < 700;
+  if (mv && window.innerWidth > 700 && narrowScreen) {
+    mv.setAttribute('content', 'width=440, viewport-fit=cover');
+    var n = document.getElementById('notice');
+    if (n) {
+      n.hidden = false;
+      n.textContent = '当前浏览器按「电脑版网页」在显示，所以整页偏窄。点浏览器菜单里的「手机版」或关掉「请求桌面版网站」，就是满屏。';
+    }
+  }
+})();
+
+var b       = document.getElementById('b'),
+    stip    = document.getElementById('stip'),
+    stitle  = document.getElementById('stitle'),
+    sdot    = document.getElementById('sdot'),
+    badge   = document.getElementById('badge'),
+    badgeTx = document.getElementById('badgeText'),
+    lastEl  = document.getElementById('last'),
+    hostEl  = document.getElementById('host');
+
+var busy = false, mode = 'idle', online = true;
+
+history.replaceState(null, '', location.pathname);
+hostEl.textContent = location.host || '—';
+
+function setOnline(ok){
+  online = ok;
+  badge.className = ok ? 'badge' : 'badge off';
+  badgeTx.textContent = ok ? '已连接' : '未连接';
+  if (!ok && mode === 'idle') {
+    sdot.className = 'sdot';
+  }
+}
+
+function paint(){
+  b.classList.remove('rec');
+
+  if (mode === 'rec') {
+    b.textContent = '结束并发送';
+    b.disabled = false;
+    b.classList.add('rec');
+    stitle.textContent = '正在听';
+    sdot.className = 'sdot rec';
+    stip.className = 'stip';
+    stip.textContent = '说完了点一下，会自动回车发送';
+  } else if (mode === 'proc') {
+    b.textContent = '发送中…';
+    b.disabled = true;
+    stitle.textContent = '发送中';
+    sdot.className = online ? 'sdot on' : 'sdot';
+    stip.className = 'stip';
+    stip.textContent = '正在把语音转成文字，马上自动发出去';
+  } else {
+    b.textContent = '开始说话';
+    b.disabled = false;
+    stitle.textContent = '待命';
+    sdot.className = online ? 'sdot on' : 'sdot';
+    stip.className = 'stip';
+    stip.textContent = '点一下开始收音，说完再点一下自动发送';
+  }
+}
+
+function fire(){
+  if (busy || mode === 'proc') return;
+  busy = true;
+  if (navigator.vibrate) navigator.vibrate(22);
+
+  fetch('/go', { method: 'POST' })
+    .then(function(r){ return r.json(); })
+    .then(function(){
+      if (mode === 'rec') {
+        mode = 'proc';
+        paint();
+        setTimeout(function(){ mode = 'idle'; paint(); }, 4400);
+      } else {
+        mode = 'rec';
+        paint();
+      }
+      lastEl.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      setOnline(true);
+    })
+    .catch(function(){
+      stip.className = 'stip err';
+      stip.textContent = '连不上电脑，检查电脑端服务是否在运行';
+      setOnline(false);
+      mode = 'idle';
+      stitle.textContent = '未连接';
+      sdot.className = 'sdot';
+    })
+    .then(function(){
+      setTimeout(function(){ busy = false; }, 300);
+    });
+}
+
+b.addEventListener('click', fire);
+paint();
+
+/* ---- 添加到桌面：按平台给出对应步骤 ---- */
+(function(){
+  var ua      = navigator.userAgent,
+      wechat  = /MicroMessenger/i.test(ua),
+      ios     = /iPhone|iPad|iPod/i.test(ua),
+      android = /Android/i.test(ua),
+      hintEl  = document.getElementById('addHint'),
+      txt;
+
+  if (wechat && ios) {
+    txt = '点右下角「···」→ 在 Safari 中打开，再点底部「分享」→「添加到主屏幕」。';
+  } else if (wechat && android) {
+    txt = '点右上角「···」→ 在浏览器打开，再在浏览器菜单里选「添加到主屏幕」。';
+  } else if (ios) {
+    txt = '点底部「分享」按钮 →「添加到主屏幕」，图标会出现在桌面上。';
+  } else if (android) {
+    txt = '点右上角菜单 →「添加到主屏幕」或「安装应用」，图标会出现在桌面上。';
+  } else {
+    txt = '点地址栏右侧的安装图标，即可把本页固定到桌面。';
+  }
+  hintEl.textContent = txt;
+})();
+
+setInterval(function(){
+  fetch('/ping', { cache: 'no-store' })
+    .then(function(r){ return r.text(); })
+    .then(function(){ if (!online) { setOnline(true); paint(); } })
+    .catch(function(){ if (online) { setOnline(false); paint(); } });
+}, 15000);
+</script>
+</body>
+</html>
