@@ -2,6 +2,7 @@
 *.log
 trigger.flag
 send.flag
+reset.flag
 state.txt
 mode.txt
 ahk.pid

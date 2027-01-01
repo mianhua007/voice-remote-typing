@@ -43,6 +43,7 @@ modePath  := base "\mode.txt"
 logPath   := base "\ahk.log"
 pidPath   := base "\ahk.pid"
 enterPath := base "\enter.txt"
+resetPath := base "\reset.flag"
 
 ; 把自身 PID 写出去，停止脚本只认这个进程，不会误杀别的 AutoHotkey
 try {
@@ -57,11 +58,14 @@ phaseSince := A_TickCount
 startWin   := 0
 lastHit    := 0
 enterLeft  := 0
-
+; 脚本自己按快捷键时留的静默窗口。目前没有监听者（见文件末尾的说明），
+; 保留它是为了让"自己发的键"和"用户按的键"这两类信号天然分开，将来要加监听不用再动结构
+suppressUntil := 0
 WriteState("0")
 Log("脚本已启动，PID=" DllCall("GetCurrentProcessId"))
 SetTimer(WatchFlag, 80)
 SetTimer(WatchSend, 120)
+SetTimer(WatchReset, 150)
 SetTimer(SyncState, 500)
 
 Log(txt) {
@@ -205,7 +209,7 @@ WatchFlag() {
 
     if (phase = "ready") {
         ; 文字已经上屏、在等用户点发送。这时点"开始说话"意思是放弃这次发送，
-        ; 回到待命，让用户能立即重新录 —— 总比静默忽略、像坏了一样好。
+        ; 回到待命，让用户能立刻重新录 —— 总比静默忽略、像坏了一样好。
         SetPhase("idle")
         Log("放弃这次待发送，回到待命")
         return
@@ -213,6 +217,20 @@ WatchFlag() {
 
     ; proc 期间不接受新指令，避免"以为停下来了其实又开一次"
     Log("正在识别/发送中，忽略这次点击")
+}
+
+; 手机上点「取消这次」：不管当前在哪个阶段，一律回待命，绝不碰输入法
+WatchReset() {
+    global resetPath, phase
+
+    if !FileExist(resetPath)
+        return
+    try FileDelete(resetPath)
+
+    if (phase = "idle")
+        return
+    SetPhase("idle")
+    Log("收到取消指令，回到待命")
 }
 
 ; 手动模式：页面点「发送」时写 send.flag
@@ -246,6 +264,9 @@ MarkReady() {
 }
 
 FinishSend() {
+    global phase
+    if (phase != "proc")
+        return
     SetPhase("idle")
     Log("手动发送完成，回到待命")
 }
@@ -260,6 +281,10 @@ WindowStillTarget() {
 
 DoEnter() {
     global enterLeft, phase
+
+    ; 中途被取消或复位过，就别再补回车
+    if (phase != "proc")
+        return
 
     if (!WindowStillTarget()) {
         Log("前台窗口已切换，跳过回车，避免误操作")
@@ -293,6 +318,9 @@ SendEnterOnce() {
 }
 
 SendWeChat() {
+    global suppressUntil
+    ; 记下这串键是自己的：万一以后加回监听，也不会被当成你手按的
+    suppressUntil := A_TickCount + 1200
     DllCall("keybd_event", "UChar", 0xA2, "UChar", 0x1D, "UInt", 0, "UPtr", 0)   ; LCtrl 按下
     DllCall("keybd_event", "UChar", 0xA0, "UChar", 0x2A, "UInt", 0, "UPtr", 0)   ; LShift 按下
     Sleep 30
@@ -303,3 +331,17 @@ SendWeChat() {
     DllCall("keybd_event", "UChar", 0xA0, "UChar", 0x2A, "UInt", 2, "UPtr", 0)   ; LShift 抬起
     DllCall("keybd_event", "UChar", 0xA2, "UChar", 0x1D, "UInt", 2, "UPtr", 0)   ; LCtrl 抬起
 }
+
+; ============================================================
+; 关于「在电脑上自己按快捷键」这件事，本脚本不监听。
+;
+; 试过三种办法想让脚本听到你按的 Ctrl+Win+Shift（热键 ~^#+、
+; 只听 Win 键 ~LWin、每 80ms 轮询按键状态），结论是：这类纯修饰键
+; 组合在 AutoHotkey 里注册不稳定，同一份代码有时能听到、有时完全听不到，
+; 而且听错一次就会把相位改成「正在录音」，接着就可能往错的窗口回车 ——
+; 风险大于收益，所以整段拿掉了。
+;
+; 因此规则很简单：状态以电脑端为准，手机只负责显示和点按。
+; 你要是在电脑上自己按了快捷键，手机上的显示就会跟不上 —— 这时点手机上的
+; 「取消这次」把它拉回待命就行，那个按钮只改状态、绝不碰输入法。
+; ============================================================
