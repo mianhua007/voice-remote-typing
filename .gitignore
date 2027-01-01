@@ -7,6 +7,10 @@ mode.txt
 ahk.pid
 token.txt
 
+# 各机器不同的配置
+port.txt
+secure.txt
+
 # 本机调试文件
 测试_*.ahk
 耳机触发语音输入.ahk

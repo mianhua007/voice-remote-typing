@@ -1,7 +1,16 @@
-﻿# 只结束本项目自己的进程，不会误杀其他 AutoHotkey 脚本
+# 只结束本项目自己的进程，不会误杀其他 AutoHotkey 脚本
 $root    = $PSScriptRoot
 $port    = 8765
 $pidPath = Join-Path $root 'ahk.pid'
+
+# 端口以 port.txt 为准
+$portPath = Join-Path $root 'port.txt'
+if (Test-Path -LiteralPath $portPath) {
+    $t = (Get-Content -LiteralPath $portPath -Raw -ErrorAction SilentlyContinue)
+    if ($t) { $t = $t.Trim() }
+    $n = 0
+    if ([int]::TryParse($t, [ref]$n) -and $n -ge 1024 -and $n -le 65535) { $port = $n }
+}
 
 # 1. 按键脚本（按 PID）
 if (Test-Path -LiteralPath $pidPath) {

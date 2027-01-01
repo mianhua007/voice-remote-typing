@@ -1,26 +1,40 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 # ============================================================
 #  语音输入 · HTTP 服务
 #  所有路径都相对脚本自身，整个文件夹放到哪儿都能跑
 #
-#  安全模型：
-#    手机第一次访问要输配对码（token.txt / 控制台打印），
-#    之后存在浏览器本地，所有操作请求都带这个码。
-#    没有码的人即使连进局域网，也只能看到一个配对界面。
+#  安全模型（默认）：
+#    只在家里的局域网里跑，端口首次安装随机挑一个写进 port.txt，之后固定。
+#    打开网页直接用，不需要密码 —— 一个人一台电脑，别人既不知道端口也进不来。
+#
+#  想要更严：在项目目录里建一个空的 secure.txt，重启后就会要求配对码
+#    （token.txt / 控制台打印），码存在手机浏览器本地，之后所有操作都带着它。
 # ============================================================
 
 $root = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Path }
+
+# 端口从 port.txt 读，没有就建一个默认的。
+# 想换端口：改 port.txt 里的数字，重跑一次「安装.bat」让防火墙跟上，再「启动语音按钮.bat」。
+$portPath = Join-Path $root 'port.txt'
 $port = 8765
+if (Test-Path -LiteralPath $portPath) {
+    $t = (Get-Content -LiteralPath $portPath -Raw)
+    if ($t) { $t = $t.Trim() }
+    $n = 0
+    if ([int]::TryParse($t, [ref]$n) -and $n -ge 1024 -and $n -le 65535) { $port = $n }
+} else {
+    [System.IO.File]::WriteAllText($portPath, '8765')
+}
 
 # ---------- AutoHotkey v2 自动探测 ----------
 $ahkCandidates = @(
-    (Join-Path $env:LOCALAPPDATA 'Programs\\AutoHotkey\\v2\\AutoHotkey64.exe'),
-    (Join-Path $env:LOCALAPPDATA 'Programs\\AutoHotkey\\v2\\AutoHotkey.exe'),
-    (Join-Path $env:ProgramFiles 'AutoHotkey\\v2\\AutoHotkey64.exe'),
-    (Join-Path $env:ProgramFiles 'AutoHotkey\\v2\\AutoHotkey.exe'),
-    (Join-Path ${env:ProgramFiles(x86)} 'AutoHotkey\\v2\\AutoHotkey64.exe')
+    (Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey64.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey.exe'),
+    (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'),
+    (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'AutoHotkey\v2\AutoHotkey64.exe')
 )
 $ahkExe = $ahkCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (-not $ahkExe) {
@@ -67,6 +81,11 @@ $tokenDisplay = ($token.Substring(0,4) + '-' + $token.Substring(4,4) + '-' + $to
 if (-not (Test-Path -LiteralPath $modePath)) {
     [System.IO.File]::WriteAllText($modePath, 'auto')
 }
+
+# ---------- 配对码开关 ----------
+# 默认不启用：家里同一台电脑、一个使用者，端口也不对外，多一道门只是碍事。
+# 想要更严的，在项目目录里建一个空的 secure.txt，配对码就生效。
+$authOn = Test-Path -LiteralPath (Join-Path $root 'secure.txt')
 
 # ---------- 页面与静态资源 ----------
 if (Test-Path -LiteralPath $htmlPath) {
@@ -129,8 +148,13 @@ if (-not $lanIp) { $lanIp = '本机IP' }
 Write-Host ''
 Write-Host '  语音输入服务已启动' -ForegroundColor Green
 Write-Host ('  手机访问：http://' + $lanIp + ':' + $port) -ForegroundColor Cyan
-Write-Host ('  配对码  ：' + $tokenDisplay) -ForegroundColor Yellow
-Write-Host '  手机第一次打开会让你输这串配对码，输一次就记住了。' -ForegroundColor DarkGray
+if ($authOn) {
+    Write-Host ('  配对码  ：' + $tokenDisplay) -ForegroundColor Yellow
+    Write-Host '  手机第一次打开会让你输这串配对码，输一次就记住了。' -ForegroundColor DarkGray
+} else {
+    Write-Host '  配对码  ：未启用（打开网页直接用）' -ForegroundColor DarkGray
+    Write-Host '  想启用就在本目录建一个空的 secure.txt，重启服务后生效。' -ForegroundColor DarkGray
+}
 Write-Host '  （手机和电脑要连同一个 Wi-Fi）' -ForegroundColor DarkGray
 Write-Host ''
 
@@ -195,8 +219,8 @@ while ($true) {
                 if ($path.EndsWith('.svg')) { $type = 'image/svg+xml' } else { $type = 'image/png' }
                 $raw = $assets[$path]
             }
-            elseif (-not $authed -and $path -ne '/') {
-                # 任何需要鉴权的接口，码不对就一律 401
+            elseif ($authOn -and -not $authed -and $path -ne '/') {
+                # 启用了配对码时，任何需要鉴权的接口码不对就一律 401
                 $status = '401 Unauthorized'
                 $type   = 'application/json; charset=utf-8'
                 $body   = '{"ok":false,"error":"auth"}'

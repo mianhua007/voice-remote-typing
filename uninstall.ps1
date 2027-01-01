@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  语音输入 · 卸载
 #  去掉开机自启、停掉本项目进程、删掉防火墙规则
 #  注意：只结束本项目自己拉起的进程，不会误杀其他 AutoHotkey 脚本
@@ -8,6 +8,13 @@ $ErrorActionPreference = 'Continue'
 $root    = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $port    = 8765
+$portPath = Join-Path $root 'port.txt'
+if (Test-Path -LiteralPath $portPath) {
+    $t = (Get-Content -LiteralPath $portPath -Raw -ErrorAction SilentlyContinue)
+    if ($t) { $t = $t.Trim() }
+    $n = 0
+    if ([int]::TryParse($t, [ref]$n) -and $n -ge 1024 -and $n -le 65535) { $port = $n }
+}
 $startup = [Environment]::GetFolderPath('Startup')
 $vbsPath = Join-Path $startup '语音按钮.vbs'
 $pidPath = Join-Path $root 'ahk.pid'
@@ -49,7 +56,7 @@ if (Test-Path -LiteralPath $vbsPath) {
 
 # 4. 防火墙
 try {
-    Get-NetFirewallRule -DisplayName '语音输入 8765' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+    Get-NetFirewallRule -DisplayName ('语音输入 ' + $port) -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
     Write-Host '[OK] 防火墙规则已删除'
 } catch {
     Write-Host '  · 防火墙规则没删掉（可能需要管理员权限），不影响使用' -ForegroundColor DarkGray
