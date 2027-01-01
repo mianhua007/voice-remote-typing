@@ -1,8 +1,11 @@
 # 运行时产物
 *.log
 trigger.flag
+send.flag
 state.txt
-cmd.txt
+mode.txt
+ahk.pid
+token.txt
 
 # 本机调试文件
 测试_*.ahk
