@@ -197,6 +197,7 @@ icon.svg             应用图标（矢量，任意缩放）
 install.ps1 / 安装.bat        一键安装：依赖检查、开机自启、防火墙放行、打印配对码
 uninstall.ps1 / 卸载语音按钮.bat  一键卸载：按 PID 停进程、删自启、删规则
 stop.ps1 / 停止语音按钮.bat     手动停止（只动本项目自己的进程）
+fixbom.ps1           编码修补器：给上面的 .ps1 补 UTF-8 BOM（bat 会自动调用）
 
 运行后自动生成（已在 .gitignore 里排除）：
 token.txt            配对码
@@ -208,6 +209,8 @@ ahk.log              按键日志
 ```
 
 > 脚本名用英文是为了兼容：`.bat` 里带中文字面量时，cmd 按当前代码页解析容易错位，所以 bat 里只写 ASCII，真正的逻辑都在 `.ps1` 里。
+>
+> `fixbom.ps1` 是编码修补器。从 GitHub 下载的 `.ps1` 不带 UTF-8 BOM，而 Windows PowerShell 5.1 读无 BOM 的文件会用系统 ANSI 代码页解码中文 —— 提示会变成乱码，严重时直接语法报错。所以四个 `.bat` 都会先跑一次 `fixbom.ps1` 给脚本补上 BOM 再执行，你什么都不用管。
 
 ---
 
