@@ -109,8 +109,26 @@ foreach ($n in @('icon.svg', 'icon-192.png', 'icon-512.png', 'icon-180.png')) {
 
 # ---------- 启动 AHK，并记住它自己的 PID ----------
 $script:ahkProc = $null
+
+# 清掉上一次遗留的 AHK：否则服务重启一次就多一个实例，两个实例抢同一批信号文件，
+# 而且旧实例的相位还停在上次没走完的状态里，会把刚清零的 state.txt 又写回去。
+function Stop-OldAhk {
+    try {
+        if (-not (Test-Path -LiteralPath $ahkPidPath)) { return }
+        $oldId = 0
+        if (-not [int]::TryParse((Get-Content -LiteralPath $ahkPidPath -Raw).Trim(), [ref]$oldId)) { return }
+        $pr = Get-Process -Id $oldId -ErrorAction SilentlyContinue
+        if ($pr -and $pr.ProcessName -like 'AutoHotkey*') {
+            Stop-Process -Id $oldId -Force -ErrorAction Stop
+            Write-Log ('清掉上一次遗留的 AHK PID=' + $oldId)
+            Start-Sleep -Milliseconds 300
+        }
+    } catch {}
+}
+
 function Start-AhkIfNeeded {
     if ($null -eq $script:ahkProc -or $script:ahkProc.HasExited) {
+        Stop-OldAhk
         $script:ahkProc = Start-Process -FilePath $ahkExe -ArgumentList ('"' + $ahkScript + '"') -PassThru -WindowStyle Minimized
         # 只认我们自己拉起来的这个进程，停止时绝不按进程名一把杀
         try { [System.IO.File]::WriteAllText($ahkPidPath, [string]$script:ahkProc.Id) } catch {}

@@ -25,6 +25,12 @@ InstallKeybdHook(true, true)
 ;   服务重启时 server.ps1 会把 state.txt 清零，本脚本启动时也不继承上次的录音状态，
 ;   所以不会出现"重启后接着旧状态、往随便哪个窗口误发回车"。
 ;
+; 自愈（v1.3.1）：
+;   相位只在内存里，state.txt 只是它的镜像。以前只在切换时写一次，
+;   一旦外部改了文件、或某次定时器没跑起来，两边就永久分家 —— 手机显示待命、
+;   脚本卡在"待发送/识别中"拒绝一切点击，看起来就是"点了没反应"。
+;   现在 SyncState 每 500ms 把内存相位回写一次（不一致才写），proc 卡太久会强制回待命。
+;
 ; 想换成豆包输入法（右 Alt）时：把 SendWeChat() 换成按下右 Alt。
 ; 注意：AHK v2 没有 FileWrite 函数，写文件要用 FileOpen(...).Write(...)。
 ; ============================================================
@@ -46,15 +52,17 @@ try {
 }
 
 ; 一启动就是干净的：不继承上一次的录音状态
-phase     := "idle"
-startWin  := 0
-lastHit   := 0
-enterLeft := 0
+phase      := "idle"
+phaseSince := A_TickCount
+startWin   := 0
+lastHit    := 0
+enterLeft  := 0
 
 WriteState("0")
 Log("脚本已启动，PID=" DllCall("GetCurrentProcessId"))
 SetTimer(WatchFlag, 80)
 SetTimer(WatchSend, 120)
+SetTimer(SyncState, 500)
 
 Log(txt) {
     global logPath
@@ -80,6 +88,24 @@ WriteState(v) {
         f.Write(v)
         f.Close()
     }
+}
+
+PhaseCode(p) {
+    if (p = "rec")
+        return "1"
+    if (p = "ready")
+        return "2"
+    if (p = "proc")
+        return "3"
+    return "0"
+}
+
+; 切相位时同时刷新时间戳并写盘，避免"改了内存忘了写文件"
+SetPhase(p) {
+    global phase, phaseSince
+    phase      := p
+    phaseSince := A_TickCount
+    WriteState(PhaseCode(p))
 }
 
 ; enter.txt 里写「次数,间隔毫秒」，比如 3,1200
@@ -114,6 +140,29 @@ ReadEnterCfg() {
     return cfg
 }
 
+; 把内存相位回写成文件（不一致才写），并在 proc 卡太久时自救
+SyncState() {
+    global phase, statePath, phaseSince
+
+    want := PhaseCode(phase)
+    cur  := ""
+    if FileExist(statePath) {
+        try cur := Trim(FileRead(statePath, "UTF-8"))
+    }
+    if (cur != want)
+        WriteState(want)
+
+    ; 定时器丢失或某条 path 卡住时，不能让脚本永远拒绝点击
+    if (phase = "proc") {
+        cfg := ReadEnterCfg()
+        limit := cfg.readyDelay + 15000
+        if (A_TickCount - phaseSince > limit) {
+            Log("识别/发送超时 " Round((A_TickCount - phaseSince) / 1000) "s，强制回到待命")
+            SetPhase("idle")
+        }
+    }
+}
+
 WatchFlag() {
     global flagPath, phase, lastHit, startWin, enterLeft
 
@@ -133,15 +182,13 @@ WatchFlag() {
 
     if (phase = "rec") {
         SendWeChat()
-        phase := "proc"
+        SetPhase("proc")
         cfg := ReadEnterCfg()
         if (ReadMode() = "auto") {
             enterLeft := cfg.count
-            WriteState("3")
             SetTimer(DoEnter, -cfg.delay)
             Log("结束录音，回车 " enterLeft " 次，间隔 " cfg.delay "ms")
         } else {
-            WriteState("3")
             SetTimer(MarkReady, -cfg.readyDelay)
             Log("结束录音（手动），" cfg.readyDelay "ms 后标记待发送")
         }
@@ -151,9 +198,16 @@ WatchFlag() {
     if (phase = "idle") {
         SendWeChat()
         startWin := WinExist("A")
-        phase := "rec"
-        WriteState("1")
+        SetPhase("rec")
         Log("开始录音，目标窗口 " startWin)
+        return
+    }
+
+    if (phase = "ready") {
+        ; 文字已经上屏、在等用户点发送。这时点"开始说话"意思是放弃这次发送，
+        ; 回到待命，让用户能立即重新录 —— 总比静默忽略、像坏了一样好。
+        SetPhase("idle")
+        Log("放弃这次待发送，回到待命")
         return
     }
 
@@ -174,8 +228,7 @@ WatchSend() {
         return
     }
 
-    phase := "proc"
-    WriteState("3")
+    SetPhase("proc")
     Log("收到手动发送指令")
     SendEnterOnce()
     SetTimer(FinishSend, -1500)
@@ -186,17 +239,14 @@ MarkReady() {
     if (phase != "proc")
         return
 
-    phase := "ready"
-    WriteState("2")
+    SetPhase("ready")
     if (!WindowStillTarget())
         Log("注意：前台窗口已切换，之后点发送也不会回车")
     Log("已标记待发送（ready）")
 }
 
 FinishSend() {
-    global phase
-    phase := "idle"
-    WriteState("0")
+    SetPhase("idle")
     Log("手动发送完成，回到待命")
 }
 
@@ -214,8 +264,7 @@ DoEnter() {
     if (!WindowStillTarget()) {
         Log("前台窗口已切换，跳过回车，避免误操作")
         enterLeft := 0
-        phase := "idle"
-        WriteState("0")
+        SetPhase("idle")
         return
     }
 
@@ -228,8 +277,7 @@ DoEnter() {
     if (enterLeft > 0) {
         SetTimer(DoEnter, -cfg.delay)
     } else {
-        phase := "idle"
-        WriteState("0")
+        SetPhase("idle")
         Log("回车完成，回到待命")
     }
 }
