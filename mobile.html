@@ -281,6 +281,8 @@ var busy = false, mode = 'idle', online = true, autoMode = true;
 var canTalk = false;
 /* pending：刚点过按钮，等电脑回话。这段时间按钮不能点，也不再自己猜状态 */
 var pending = false;
+/* prevMode / pendingTimer：点之前的状态，和"电脑一直没反应"的兜底计时器 */
+var prevMode = 'idle', pendingTimer = null;
 
 history.replaceState(null, '', location.pathname);
 hostEl.textContent = location.host || '—';
@@ -332,7 +334,7 @@ function paint(){
     stitle.textContent = '已上屏，待发送';
     sdot.className = online ? 'sdot on' : 'sdot';
     stip.className = 'stip';
-    stip.textContent = '文字已经在电脑光标处了，点「发送」才会回车';
+    stip.textContent = '文字已经在电脑光标处了，点「发送」才会回车；再点一下上面这行字不会动。';
   } else if (mode === 'proc') {
     b.textContent = '识别中…';
     b.disabled = true;
@@ -353,6 +355,33 @@ function paint(){
   paintMode();
 }
 
+/* 收掉「处理中」：pending 只是等电脑回话的临时态，真实状态永远听电脑的 */
+function endPending(){
+  if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+  pending = false;
+  busy = false;
+}
+
+function startPending(){
+  if (pendingTimer) clearTimeout(pendingTimer);
+  prevMode = mode;
+  pending = true;
+  busy = true;
+  paint();
+  if (navigator.vibrate) navigator.vibrate(22);
+  /* 兜底：电脑一直不回话，也不能让按钮永远卡在「处理中」 */
+  pendingTimer = setTimeout(function(){
+    if (!pending) return;
+    endPending();
+    if (mode === prevMode) {
+      stip.className = 'stip err';
+      stip.textContent = '电脑没接上这次指令。看电脑上服务是否在运行，或看项目目录里的 ahk.log';
+    } else {
+      paint();
+    }
+  }, 2500);
+}
+
 /* 拉电脑端真实状态，防止刷新后与自己以为的反着来 */
 function sync(){
   if (!canTalk) return;
@@ -362,10 +391,14 @@ function sync(){
       autoMode = (d.mode !== 'manual');
       /* 状态完全以电脑为准，手机不自己猜：
          rec 录音中 / ready 待发送 / proc 识别或发送中 / idle 待命 */
-      if (d.state === 'rec') { mode = 'rec'; }
-      else if (d.state === 'ready') { mode = 'ready'; }
-      else if (d.state === 'proc') { mode = 'proc'; }
-      else { mode = 'idle'; }
+      var nm;
+      if (d.state === 'rec') { nm = 'rec'; }
+      else if (d.state === 'ready') { nm = 'ready'; }
+      else if (d.state === 'proc') { nm = 'proc'; }
+      else { nm = 'idle'; }
+      /* 电脑真的动了，才结束「处理中」并切按钮；没动就继续等它 */
+      if (pending && nm !== prevMode) { endPending(); }
+      mode = nm;
       paint();
       if (!online) { setOnline(true); }
     })
@@ -377,46 +410,42 @@ function sync(){
 function fire(){
   if (busy || pending) return;
 
-  busy = true;
-  pending = true;
-  paint();
-  if (navigator.vibrate) navigator.vibrate(22);
+  startPending();
 
   api('/go', { method: 'POST' })
-    .then(function(r){ if (r.status === 401) { canTalk = false; pending = false; needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { endPending(); canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(){
       lastEl.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
       setOnline(true);
+      /* 电脑收到指令了，稍等一下再核对一次，别等它一秒后的常规轮询 */
+      setTimeout(function(){ if (pending) sync(); }, 250);
     })
     .catch(function(err){
       if (err && err.message === 'auth') return;
+      endPending();
       stip.className = 'stip err';
       stip.textContent = '连不上电脑，检查电脑端服务是否在运行';
       setOnline(false);
-    })
-    .then(function(){
-      /* 不自己切按钮：给电脑留一拍，之后按它写下的真实状态显示 */
-      setTimeout(function(){ pending = false; busy = false; paint(); }, 900);
     });
 }
 
 function doSend(){
   if (busy || pending) return;
 
-  busy = true;
-  pending = true;
-  paint();
-  if (navigator.vibrate) navigator.vibrate(22);
+  startPending();
 
   api('/send', { method: 'POST' })
-    .then(function(r){ if (r.status === 401) { canTalk = false; pending = false; needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { endPending(); canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(){
       lastEl.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
       setOnline(true);
+      setTimeout(function(){ if (pending) sync(); }, 250);
     })
-    .catch(function(){ setOnline(false); })
-    .then(function(){
-      setTimeout(function(){ pending = false; busy = false; paint(); }, 900);
+    .catch(function(){
+      endPending();
+      setOnline(false);
+      stip.className = 'stip err';
+      stip.textContent = '连不上电脑，检查电脑端服务是否在运行';
     });
 }
 
