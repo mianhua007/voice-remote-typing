@@ -279,6 +279,8 @@ try { TOKEN = localStorage.getItem('vtoken') || ''; } catch (e) {}
 var busy = false, mode = 'idle', online = true, autoMode = true;
 /* canTalk：这台电脑有没有开着配对码那道理。没开就直接说话 */
 var canTalk = false;
+/* pending：刚点过按钮，等电脑回话。这段时间按钮不能点，也不再自己猜状态 */
+var pending = false;
 
 history.replaceState(null, '', location.pathname);
 hostEl.textContent = location.host || '—';
@@ -305,6 +307,17 @@ function paintMode(){
 function paint(){
   b.classList.remove('rec');
 
+  if (pending) {
+    b.textContent = '处理中…';
+    b.disabled = true;
+    stitle.textContent = '正在处理';
+    sdot.className = online ? 'sdot on' : 'sdot';
+    stip.className = 'stip';
+    stip.textContent = '等电脑回话，稍等一下';
+    paintMode();
+    return;
+  }
+
   if (mode === 'rec') {
     b.textContent = '结束并发送';
     b.disabled = false;
@@ -321,12 +334,14 @@ function paint(){
     stip.className = 'stip';
     stip.textContent = '文字已经在电脑光标处了，点「发送」才会回车';
   } else if (mode === 'proc') {
-    b.textContent = '发送中…';
+    b.textContent = '识别中…';
     b.disabled = true;
-    stitle.textContent = '发送中';
+    stitle.textContent = autoMode ? '发送中' : '正在识别';
     sdot.className = online ? 'sdot on' : 'sdot';
     stip.className = 'stip';
-    stip.textContent = '正在把语音转成文字，马上自动发出去';
+    stip.textContent = autoMode
+      ? '正在把语音转成文字，识别出来就自动回车'
+      : '正在把语音转成文字，等文字上屏后才让你点发送';
   } else {
     b.textContent = '开始说话';
     b.disabled = false;
@@ -345,15 +360,13 @@ function sync(){
     .then(function(r){ if (r.status === 401) { canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(d){
       autoMode = (d.mode !== 'manual');
-      if (d.state === 'rec' && mode === 'idle') {
-        mode = 'rec';
-        paint();
-      } else if (d.state === 'idle' && mode === 'rec') {
-        mode = 'idle';
-        paint();
-      } else {
-        paintMode();
-      }
+      /* 状态完全以电脑为准，手机不自己猜：
+         rec 录音中 / ready 待发送 / proc 识别或发送中 / idle 待命 */
+      if (d.state === 'rec') { mode = 'rec'; }
+      else if (d.state === 'ready') { mode = 'ready'; }
+      else if (d.state === 'proc') { mode = 'proc'; }
+      else { mode = 'idle'; }
+      paint();
       if (!online) { setOnline(true); }
     })
     .catch(function(){
@@ -362,29 +375,16 @@ function sync(){
 }
 
 function fire(){
-  if (busy || mode === 'proc') return;
+  if (busy || pending) return;
 
   busy = true;
+  pending = true;
+  paint();
   if (navigator.vibrate) navigator.vibrate(22);
 
-  var wasRec = (mode === 'rec');
-
   api('/go', { method: 'POST' })
-    .then(function(r){ if (r.status === 401) { canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { canTalk = false; pending = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(){
-      if (wasRec) {
-        if (autoMode) {
-          mode = 'proc';
-          paint();
-          setTimeout(function(){ mode = 'idle'; paint(); }, 4400);
-        } else {
-          mode = 'ready';
-          paint();
-        }
-      } else {
-        mode = 'rec';
-        paint();
-      }
       lastEl.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
       setOnline(true);
     })
@@ -393,29 +393,31 @@ function fire(){
       stip.className = 'stip err';
       stip.textContent = '连不上电脑，检查电脑端服务是否在运行';
       setOnline(false);
-      mode = 'idle';
-      stitle.textContent = '未连接';
-      sdot.className = 'sdot';
     })
     .then(function(){
-      setTimeout(function(){ busy = false; }, 300);
+      /* 不自己切按钮：给电脑留一拍，之后按它写下的真实状态显示 */
+      setTimeout(function(){ pending = false; busy = false; paint(); }, 900);
     });
 }
 
 function doSend(){
-  if (busy) return;
+  if (busy || pending) return;
+
   busy = true;
+  pending = true;
+  paint();
   if (navigator.vibrate) navigator.vibrate(22);
+
   api('/send', { method: 'POST' })
-    .then(function(r){ if (r.status === 401) { canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { canTalk = false; pending = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(){
-      mode = 'proc';
-      paint();
       lastEl.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-      setTimeout(function(){ mode = 'idle'; paint(); }, 1600);
+      setOnline(true);
     })
     .catch(function(){ setOnline(false); })
-    .then(function(){ setTimeout(function(){ busy = false; }, 300); });
+    .then(function(){
+      setTimeout(function(){ pending = false; busy = false; paint(); }, 900);
+    });
 }
 
 b.addEventListener('click', function(){
@@ -519,7 +521,8 @@ if (TOKEN) {
     });
 }
 
-setInterval(sync, 2500);
+/* 一秒对一次状态：点击后不用自己猜，等下电脑回话即可 */
+setInterval(sync, 1000);
 </script>
 </body>
 </html>
