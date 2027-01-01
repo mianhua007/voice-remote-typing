@@ -50,6 +50,7 @@ if (-not $ahkExe) {
 $ahkScript    = Join-Path $root 'trigger.ahk'
 $flagPath     = Join-Path $root 'trigger.flag'
 $sendPath     = Join-Path $root 'send.flag'
+$resetPath    = Join-Path $root 'reset.flag'
 $statePath    = Join-Path $root 'state.txt'
 $modePath     = Join-Path $root 'mode.txt'
 $ahkPidPath   = Join-Path $root 'ahk.pid'
@@ -139,7 +140,7 @@ function Start-AhkIfNeeded {
 # ---------- 清掉上一次的残留 ----------
 # 服务一重启就是干净状态：既不接着上次的录音，也不补发上次没送出去的回车。
 # （以前重启后 AHK 会把旧录音状态读回来，但目标窗口已经丢了，很容易误发送。）
-foreach ($fp in @($flagPath, $sendPath)) {
+foreach ($fp in @($flagPath, $sendPath, $resetPath)) {
     Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue
 }
 [System.IO.File]::WriteAllText($statePath, '0')
@@ -263,6 +264,13 @@ while ($true) {
                 Start-AhkIfNeeded
                 [System.IO.File]::WriteAllText($sendPath, '1')
                 Write-Log ('手动发送 来自 ' + $client.Client.RemoteEndPoint.Address)
+                $type = 'application/json; charset=utf-8'
+                $body = '{"ok":true}'
+            }
+            elseif ($method -eq 'POST' -and $path -eq '/reset') {
+                # 只把状态打回待命，绝不碰输入法：手机上"取消这次"走这里
+                [System.IO.File]::WriteAllText($resetPath, '1')
+                Write-Log ('取消/复位 来自 ' + $client.Client.RemoteEndPoint.Address)
                 $type = 'application/json; charset=utf-8'
                 $body = '{"ok":true}'
             }
