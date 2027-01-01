@@ -50,6 +50,8 @@ body{
   padding:20px;
 }
 .gate-in{width:100%;max-width:430px}
+/* display:flex 会盖掉 hidden 属性自带的 display:none，必须显式补一条 */
+.gate[hidden]{display:none}
 
 /* ---------- 顶栏 ---------- */
 .bar{
@@ -172,12 +174,12 @@ body{
 </head>
 <body>
 
-<!-- 配对门：没有配对码时挡住整页 -->
+<!-- 配对门：只有电脑端建了 secure.txt 才会出现 -->
 <div class="gate" id="gate" hidden>
   <div class="gate-in">
     <section class="card">
       <div class="sec">配对这台电脑</div>
-      <div class="stip">第一次用要输一次配对码。它在你电脑上这个项目的 token.txt 里，格式像 AB2C-3DEF-4GHJ-5KLM。</div>
+      <div class="stip">这台电脑开了配对码。它在你电脑上这个项目的 token.txt 里，格式像 AB2C-3DEF-4GHJ-5KLM。</div>
       <div class="stip">找不到就双击电脑上的「启动语音按钮.bat」，弹出的窗口里也会打印。</div>
       <input class="tkin" id="tk" placeholder="输入配对码" autocomplete="off" autocapitalize="characters" spellcheck="false">
       <button class="primary" id="gk">连接电脑</button>
@@ -275,11 +277,13 @@ var TOKEN = '';
 try { TOKEN = localStorage.getItem('vtoken') || ''; } catch (e) {}
 
 var busy = false, mode = 'idle', online = true, autoMode = true;
+/* canTalk：这台电脑有没有开着配对码那道理。没开就直接说话 */
+var canTalk = false;
 
 history.replaceState(null, '', location.pathname);
 hostEl.textContent = location.host || '—';
 
-/* 所有需要鉴权的请求统一带配对码 */
+/* 请求统一带配对码；电脑没开鉴权时服务端不看这个参数，带了也无害 */
 function api(path, opt){
   var sep = path.indexOf('?') >= 0 ? '&' : '?';
   return fetch(path + sep + 't=' + encodeURIComponent(TOKEN), opt || {});
@@ -336,9 +340,9 @@ function paint(){
 
 /* 拉电脑端真实状态，防止刷新后与自己以为的反着来 */
 function sync(){
-  if (!TOKEN) return;
+  if (!canTalk) return;
   api('/state')
-    .then(function(r){ if (r.status === 401) { needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(d){
       autoMode = (d.mode !== 'manual');
       if (d.state === 'rec' && mode === 'idle') {
@@ -353,7 +357,7 @@ function sync(){
       if (!online) { setOnline(true); }
     })
     .catch(function(){
-      if (TOKEN) { setOnline(false); }
+      if (canTalk) { setOnline(false); }
     });
 }
 
@@ -366,7 +370,7 @@ function fire(){
   var wasRec = (mode === 'rec');
 
   api('/go', { method: 'POST' })
-    .then(function(r){ if (r.status === 401) { needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(){
       if (wasRec) {
         if (autoMode) {
@@ -403,7 +407,7 @@ function doSend(){
   busy = true;
   if (navigator.vibrate) navigator.vibrate(22);
   api('/send', { method: 'POST' })
-    .then(function(r){ if (r.status === 401) { needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(r){ if (r.status === 401) { canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
     .then(function(){
       mode = 'proc';
       paint();
@@ -420,7 +424,7 @@ b.addEventListener('click', function(){
 
 /* 点击切换自动 / 手动 */
 document.getElementById('modeRow').addEventListener('click', function(){
-  if (!TOKEN) { needPair(); return; }
+  if (!canTalk) { needPair(); return; }
   var next = autoMode ? 'manual' : 'auto';
   api('/mode?v=' + next, { method: 'POST' })
     .then(function(r){ return r.json(); })
@@ -432,7 +436,9 @@ document.getElementById('modeRow').addEventListener('click', function(){
 function needPair(){
   try { localStorage.removeItem('vtoken'); } catch (e) {}
   TOKEN = '';
+  canTalk = false;
   gate.hidden = false;
+  gErr.hidden = true;
   try { tkEl.focus(); } catch (e) {}
 }
 
@@ -444,6 +450,7 @@ gkEl.addEventListener('click', function(){
     return;
   }
   gkEl.disabled = true;
+  gkEl.textContent = '正在连接…';
   fetch('/state?t=' + encodeURIComponent(v))
     .then(function(r){
       if (r.status === 401) throw new Error('bad');
@@ -451,6 +458,7 @@ gkEl.addEventListener('click', function(){
     })
     .then(function(d){
       TOKEN = v;
+      canTalk = true;
       try { localStorage.setItem('vtoken', v); } catch (e) {}
       gate.hidden = true;
       gErr.hidden = true;
@@ -462,7 +470,7 @@ gkEl.addEventListener('click', function(){
       gErr.hidden = false;
       gErr.textContent = '配对码不对，或者电脑端服务没开。';
     })
-    .then(function(){ gkEl.disabled = false; });
+    .then(function(){ gkEl.disabled = false; gkEl.textContent = '连接电脑'; });
 });
 
 /* ---- 添加到桌面：按平台给出对应步骤 ---- */
@@ -488,12 +496,27 @@ gkEl.addEventListener('click', function(){
   hintEl.textContent = txt;
 })();
 
-/* 启动 */
-if (!TOKEN) {
-  needPair();
-} else {
+/* 启动：先不带码问一次。电脑没开配对码就直接进，开了才弹门 */
+if (TOKEN) {
+  canTalk = true;
   paint();
   sync();
+} else {
+  paint();
+  fetch('/state')
+    .then(function(r){
+      if (r.status === 401) { needPair(); return null; }
+      return r.json();
+    })
+    .then(function(d){
+      if (!d) return;
+      canTalk = true;
+      sync();
+    })
+    .catch(function(){
+      setOnline(false);
+      paint();
+    });
 }
 
 setInterval(sync, 2500);
