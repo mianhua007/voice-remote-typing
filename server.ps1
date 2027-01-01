@@ -118,6 +118,14 @@ function Start-AhkIfNeeded {
     }
 }
 
+# ---------- 清掉上一次的残留 ----------
+# 服务一重启就是干净状态：既不接着上次的录音，也不补发上次没送出去的回车。
+# （以前重启后 AHK 会把旧录音状态读回来，但目标窗口已经丢了，很容易误发送。）
+foreach ($fp in @($flagPath, $sendPath)) {
+    Remove-Item -LiteralPath $fp -Force -ErrorAction SilentlyContinue
+}
+[System.IO.File]::WriteAllText($statePath, '0')
+
 # ---------- 监听 ----------
 try {
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, $port)
@@ -251,7 +259,10 @@ while ($true) {
             }
             elseif ($path -eq '/state') {
                 $st = Read-FileSafe $statePath '0'
-                $stateName = if ($st -eq '1') { 'rec' } else { 'idle' }
+                if ($st -eq '1') { $stateName = 'rec' }
+                elseif ($st -eq '2') { $stateName = 'ready' }
+                elseif ($st -eq '3') { $stateName = 'proc' }
+                else { $stateName = 'idle' }
                 $md  = Read-FileSafe $modePath 'auto'
                 $type = 'application/json; charset=utf-8'
                 $body = '{"state":"' + $stateName + '","mode":"' + $md + '"}'
