@@ -1,0 +1,19 @@
+# 运行时产物
+*.log
+trigger.flag
+state.txt
+cmd.txt
+
+# 本机调试文件
+测试_*.ahk
+耳机触发语音输入.ahk
+二维码.png
+预览*.png
+前台窗口.png
+ahk窗口.png
+报错*.png
+
+# 系统
+Thumbs.db
+desktop.ini
+.DS_Store
