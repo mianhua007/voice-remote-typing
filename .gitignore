@@ -10,6 +10,7 @@ token.txt
 # 各机器不同的配置
 port.txt
 secure.txt
+enter.txt
 
 # 本机调试文件
 测试_*.ahk

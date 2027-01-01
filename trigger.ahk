@@ -6,18 +6,24 @@ InstallKeybdHook(true, true)
 ; ============================================================
 ; 手机按钮 -> 输入法语音输入（默认微信：Ctrl+Win+Shift 切换式）+ 自动回车
 ;
-; 交互：
-;   第 1 次点按钮：记录当前前台窗口，开始录音
-;   第 2 次点按钮：结束录音
-;       自动模式：连按 3 次回车（每次间隔 1.2 秒）
-;       手动模式：不回车，等手机上再点一次「发送」
+; 状态的唯一权威是电脑端，写进 state.txt，手机只读不猜：
+;   0 = idle   待命
+;   1 = rec    正在录音
+;   2 = ready  录音已结束，文字在识别或已上屏，等手机上点「发送」（手动模式）
+;   3 = proc   正在识别 / 正在发送，不接受新指令
 ;
-; 为什么按 3 次：文字越长识别越慢，按一次太早会落空。
-; 微信里空回车不会发送，所以多按几次无害。
+; 交互：
+;   第 1 次点：记录当前前台窗口，开始录音
+;   第 2 次点：结束录音
+;       自动模式：按 enter.txt 里配的次数与间隔连按回车
+;       手动模式：等"识别上屏的时间"再转 ready，手机上再点一次「发送」才回车
+;
+; 为什么按多次：文字越长识别越慢，按一次太早会落空；次数和间隔可在 enter.txt 里调。
 ;
 ; 安全约束：
-;   只有前台窗口还是「开始录音时那个窗口」，才会发回车。
-;   中途切窗口就跳过，避免把回车打到别的程序里。
+;   只有前台窗口还是「开始录音时那个窗口」，才会发回车；变了就跳过。
+;   服务重启时 server.ps1 会把 state.txt 清零，本脚本启动时也不继承上次的录音状态，
+;   所以不会出现"重启后接着旧状态、往随便哪个窗口误发回车"。
 ;
 ; 想换成豆包输入法（右 Alt）时：把 SendWeChat() 换成按下右 Alt。
 ; 注意：AHK v2 没有 FileWrite 函数，写文件要用 FileOpen(...).Write(...)。
@@ -30,6 +36,7 @@ statePath := base "\state.txt"
 modePath  := base "\mode.txt"
 logPath   := base "\ahk.log"
 pidPath   := base "\ahk.pid"
+enterPath := base "\enter.txt"
 
 ; 把自身 PID 写出去，停止脚本只认这个进程，不会误杀别的 AutoHotkey
 try {
@@ -38,15 +45,13 @@ try {
     f.Close()
 }
 
-recording := false
+; 一启动就是干净的：不继承上一次的录音状态
+phase     := "idle"
 startWin  := 0
 lastHit   := 0
 enterLeft := 0
 
-if FileExist(statePath) {
-    try recording := (Trim(FileRead(statePath, "UTF-8")) = "1")
-}
-
+WriteState("0")
 Log("脚本已启动，PID=" DllCall("GetCurrentProcessId"))
 SetTimer(WatchFlag, 80)
 SetTimer(WatchSend, 120)
@@ -77,75 +82,156 @@ WriteState(v) {
     }
 }
 
+; enter.txt 里写「次数,间隔毫秒」，比如 3,1200
+; 不写就用默认 3 次 × 1.2 秒；识别慢的长文本可以改成 6,1500
+ReadEnterCfg() {
+    global enterPath
+    cfg := {count: 3, delay: 1200, readyDelay: 3600}
+
+    if !FileExist(enterPath)
+        return cfg
+
+    t := ""
+    try t := Trim(FileRead(enterPath, "UTF-8"))
+    if (t = "")
+        return cfg
+
+    parts := StrSplit(t, ",")
+    if (parts.Length >= 1) {
+        n := parts[1] + 0
+        if (n >= 1 && n <= 20)
+            cfg.count := n
+    }
+    if (parts.Length >= 2) {
+        d := parts[2] + 0
+        if (d >= 300 && d <= 10000)
+            cfg.delay := d
+    }
+
+    cfg.readyDelay := cfg.count * cfg.delay
+    if (cfg.readyDelay < 2000)
+        cfg.readyDelay := 2000
+    return cfg
+}
+
 WatchFlag() {
-    global flagPath, recording, lastHit, enterLeft, startWin
+    global flagPath, phase, lastHit, startWin, enterLeft
 
     if !FileExist(flagPath)
         return
 
     try FileDelete(flagPath)
 
+    ; 只挡真正的连点（两次点击间隔小于 120ms）。以前是 600ms，
+    ; 那会把用户正常快点点第二下也吞掉，手机和电脑就对不上了。
     now := A_TickCount
-    if (now - lastHit < 600)
+    if (now - lastHit < 120) {
+        Log("连点太快，忽略这一次")
         return
+    }
     lastHit := now
 
-    SendWeChat()
-
-    if (recording) {
-        recording := false
-        WriteState("0")
-        enterLeft := 0
+    if (phase = "rec") {
+        SendWeChat()
+        phase := "proc"
+        cfg := ReadEnterCfg()
         if (ReadMode() = "auto") {
-            enterLeft := 3
-            SetTimer(DoEnter, -1200)
-            Log("结束录音（自动发送）")
+            enterLeft := cfg.count
+            WriteState("3")
+            SetTimer(DoEnter, -cfg.delay)
+            Log("结束录音，回车 " enterLeft " 次，间隔 " cfg.delay "ms")
         } else {
-            Log("结束录音（手动模式，等待发送指令）")
+            WriteState("3")
+            SetTimer(MarkReady, -cfg.readyDelay)
+            Log("结束录音（手动），" cfg.readyDelay "ms 后标记待发送")
         }
-    } else {
+        return
+    }
+
+    if (phase = "idle") {
+        SendWeChat()
         startWin := WinExist("A")
-        recording := true
+        phase := "rec"
         WriteState("1")
         Log("开始录音，目标窗口 " startWin)
+        return
     }
+
+    ; proc 期间不接受新指令，避免"以为停下来了其实又开一次"
+    Log("正在识别/发送中，忽略这次点击")
 }
 
 ; 手动模式：页面点「发送」时写 send.flag
 WatchSend() {
-    global sendPath
+    global sendPath, phase
+
     if !FileExist(sendPath)
         return
     try FileDelete(sendPath)
+
+    if (phase != "ready") {
+        Log("当前不是待发送状态（" phase "），忽略发送指令")
+        return
+    }
+
+    phase := "proc"
+    WriteState("3")
     Log("收到手动发送指令")
     SendEnterOnce()
-    Log("手动发送已执行")
+    SetTimer(FinishSend, -1500)
+}
+
+MarkReady() {
+    global phase
+    if (phase != "proc")
+        return
+
+    phase := "ready"
+    WriteState("2")
+    if (!WindowStillTarget())
+        Log("注意：前台窗口已切换，之后点发送也不会回车")
+    Log("已标记待发送（ready）")
+}
+
+FinishSend() {
+    global phase
+    phase := "idle"
+    WriteState("0")
+    Log("手动发送完成，回到待命")
 }
 
 ; 前台窗口还是不是开始录音那一个
 WindowStillTarget() {
     global startWin
     if (!startWin)
-        return true
+        return false
     return (WinExist("A") = startWin)
 }
 
 DoEnter() {
-    global enterLeft
+    global enterLeft, phase
 
     if (!WindowStillTarget()) {
         Log("前台窗口已切换，跳过回车，避免误操作")
         enterLeft := 0
+        phase := "idle"
+        WriteState("0")
         return
     }
 
+    cfg := ReadEnterCfg()
     SendEnterOnce()
 
     enterLeft -= 1
     Log("回车，还剩 " enterLeft " 次")
 
-    if (enterLeft > 0)
-        SetTimer(DoEnter, -1200)
+    if (enterLeft > 0) {
+        SetTimer(DoEnter, -cfg.delay)
+    } else {
+        phase := "idle"
+        WriteState("0")
+        Log("回车完成，回到待命")
+    }
 }
 
 SendEnterOnce() {
