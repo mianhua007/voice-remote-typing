@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 # ============================================================
 #  语音输入 · HTTP 服务
@@ -16,11 +16,11 @@ $port = 8765
 
 # ---------- AutoHotkey v2 自动探测 ----------
 $ahkCandidates = @(
-    (Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey64.exe'),
-    (Join-Path $env:LOCALAPPDATA 'Programs\AutoHotkey\v2\AutoHotkey.exe'),
-    (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey64.exe'),
-    (Join-Path $env:ProgramFiles 'AutoHotkey\v2\AutoHotkey.exe'),
-    (Join-Path ${env:ProgramFiles(x86)} 'AutoHotkey\v2\AutoHotkey64.exe')
+    (Join-Path $env:LOCALAPPDATA 'Programs\\AutoHotkey\\v2\\AutoHotkey64.exe'),
+    (Join-Path $env:LOCALAPPDATA 'Programs\\AutoHotkey\\v2\\AutoHotkey.exe'),
+    (Join-Path $env:ProgramFiles 'AutoHotkey\\v2\\AutoHotkey64.exe'),
+    (Join-Path $env:ProgramFiles 'AutoHotkey\\v2\\AutoHotkey.exe'),
+    (Join-Path ${env:ProgramFiles(x86)} 'AutoHotkey\\v2\\AutoHotkey64.exe')
 )
 $ahkExe = $ahkCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
 if (-not $ahkExe) {

@@ -1,4 +1,4 @@
-# 只结束本项目自己的进程，不会误杀其他 AutoHotkey 脚本
+﻿# 只结束本项目自己的进程，不会误杀其他 AutoHotkey 脚本
 $root    = $PSScriptRoot
 $port    = 8765
 $pidPath = Join-Path $root 'ahk.pid'
