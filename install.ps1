@@ -1,4 +1,4 @@
-﻿# ============================================================
+# ============================================================
 #  语音输入 · 一键安装配置
 #  做三件事：装依赖检查 / 放开机自启 / 放行防火墙
 # ============================================================
@@ -7,7 +7,26 @@ $ErrorActionPreference = 'Stop'
 
 $root    = $PSScriptRoot
 if (-not $root) { $root = Split-Path -Parent $MyInvocation.MyCommand.Path }
-$port    = 8765
+
+# 端口以 port.txt 为准；没有就随机挑一个空闲端口写进去，之后一直用它
+$portPath = Join-Path $root 'port.txt'
+$port = 0
+if (Test-Path -LiteralPath $portPath) {
+    $t = (Get-Content -LiteralPath $portPath -Raw -ErrorAction SilentlyContinue)
+    if ($t) { $t = $t.Trim() }
+    $n = 0
+    if ([int]::TryParse($t, [ref]$n) -and $n -ge 1024 -and $n -le 65535) { $port = $n }
+}
+if (-not $port) {
+    $rand = New-Object System.Random
+    for ($i = 0; $i -lt 50; $i++) {
+        $cand = $rand.Next(20000, 60000)
+        if (-not (Get-NetTCPConnection -LocalPort $cand -State Listen -ErrorAction SilentlyContinue)) { $port = $cand; break }
+    }
+    if (-not $port) { $port = 8765 }
+    [System.IO.File]::WriteAllText($portPath, [string]$port)
+    Write-Host ('  首次安装，已随机挑定端口：' + $port + '（以后一直用它，写在 port.txt）') -ForegroundColor Cyan
+}
 $psExe   = Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 $startup = [Environment]::GetFolderPath('Startup')
 $vbsPath = Join-Path $startup '语音按钮.vbs'
@@ -109,13 +128,13 @@ if (-not (Test-Path -LiteralPath $svc)) {
 # 3.1 自启用的 vbs（隐藏窗口启动，VBScript 必须存 UTF-16LE）
 $vbs = @(
     'Set sh = CreateObject("WScript.Shell")',
-    ('sh.Run """' + $psExe + '"" -NoProfile -ExecutionPolicy Bypass -File ""' + $svc + '""", 0, False')
+    ('sh.Run """' + $psExe + '"" -NoProfile -ExecutionPolicy Bypass -File ""' + $svc + '"", 0, False')
 ) -join "`r`n"
 [System.IO.File]::WriteAllText($vbsPath, $vbs + "`r`n", (New-Object System.Text.UnicodeEncoding($false, $true)))
 Ok ('开机自启已写入：' + $vbsPath)
 
 # 3.2 防火墙放行（局域网内手机才能连上）
-$ruleName = '语音输入 8765'
+$ruleName = '语音输入 ' + $port
 $fwOk = $false
 try {
     $exist = Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue
@@ -165,22 +184,27 @@ Write-Host '  --------------------------------------------------' -ForegroundCol
 if ($lanIp) {
     Write-Host ('   手机浏览器打开：http://' + $lanIp + ':' + $port) -ForegroundColor Green
 } else {
-    Write-Host '   手机浏览器打开：http://<本机局域网IP>:8765' -ForegroundColor Green
+    Write-Host ('   手机浏览器打开：http://<本机局域网IP>:' + $port) -ForegroundColor Green
 }
 Write-Host '  --------------------------------------------------' -ForegroundColor DarkGray
 Write-Host ''
 
-# 3.5 配对码（服务首次启动会生成，手机第一次打开要输它）
+# 3.5 配对码（只有建了 secure.txt 才启用；默认不启用，打开网页直接用）
+$secureOn = Test-Path -LiteralPath (Join-Path $root 'secure.txt')
 $tkPath = Join-Path $root 'token.txt'
 $tk = $null
 if (Test-Path -LiteralPath $tkPath) {
     try { $tk = (Get-Content -LiteralPath $tkPath -Raw -Encoding UTF8).Trim() } catch {}
 }
-if ($tk -and $tk.Length -ge 16) {
+if ($secureOn -and $tk -and $tk.Length -ge 16) {
     $tkShow = ($tk.Substring(0,4) + '-' + $tk.Substring(4,4) + '-' + $tk.Substring(8,4) + '-' + $tk.Substring(12,4))
     Write-Host ('   配对码：' + $tkShow) -ForegroundColor Yellow
     Write-Host '   手机第一次打开网页要输这串码，输一次就记住了。' -ForegroundColor DarkGray
     Write-Host '   它也存在项目里的 token.txt。' -ForegroundColor DarkGray
+    Write-Host ''
+} else {
+    Write-Host '   配对码：未启用（网页打开直接用）' -ForegroundColor DarkGray
+    Write-Host '   想多加一道门：在本目录建一个空的 secure.txt，重启服务后生效。' -ForegroundColor DarkGray
     Write-Host ''
 }
 
