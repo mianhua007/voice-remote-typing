@@ -127,6 +127,15 @@ body{
 .primary:disabled{background:#eef0f3;color:#a4abb5;box-shadow:none;transform:none}
 .primary{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 
+/* 次要按钮：只在「录音中 / 待发送」时出现，用来把状态拉回待命，绝不碰输入法 */
+.ghost{
+  display:block;width:100%;height:40px;margin-top:10px;
+  border:1px solid var(--line2);border-radius:10px;background:#fff;
+  color:var(--muted);font-family:inherit;font-size:13.5px;font-weight:500;
+}
+.ghost:active{background:#f7f8fa}
+.ghost[hidden]{display:none}
+
 /* 配对输入 */
 .tkin{
   display:block;width:100%;height:48px;margin-top:12px;padding:0 14px;
@@ -218,6 +227,7 @@ body{
     </div>
     <div class="stip" id="stip">点一下开始收音，说完再点一下自动发送</div>
     <button class="primary" id="b">开始说话</button>
+    <button class="ghost" id="cancelBtn" hidden>取消这次</button>
   </section>
 
   <section class="card">
@@ -271,7 +281,8 @@ var b       = document.getElementById('b'),
     gate    = document.getElementById('gate'),
     tkEl    = document.getElementById('tk'),
     gkEl    = document.getElementById('gk'),
-    gErr    = document.getElementById('gErr');
+    gErr    = document.getElementById('gErr'),
+    cancelBtn = document.getElementById('cancelBtn');
 
 var TOKEN = '';
 try { TOKEN = localStorage.getItem('vtoken') || ''; } catch (e) {}
@@ -316,6 +327,7 @@ function paint(){
     sdot.className = online ? 'sdot on' : 'sdot';
     stip.className = 'stip';
     stip.textContent = '等电脑回话，稍等一下';
+    cancelBtn.hidden = true;
     paintMode();
     return;
   }
@@ -353,6 +365,10 @@ function paint(){
     stip.textContent = '点一下开始收音，说完再点一下自动发送';
   }
   paintMode();
+  /* 只有「录音中 / 待发送」才给这个次要按钮，其他时候别多一个按钮碍眼 */
+  cancelBtn.hidden = !(mode === 'rec' || mode === 'ready');
+  /* 录音中时换个说法：最常见的场景就是你在电脑上自己按了快捷键，手机这边不知道 */
+  cancelBtn.textContent = mode === 'rec' ? '已经在电脑上结束了？点这里同步' : '取消这次';
 }
 
 /* 收掉「处理中」：pending 只是等电脑回话的临时态，真实状态永远听电脑的 */
@@ -451,6 +467,24 @@ function doSend(){
 
 b.addEventListener('click', function(){
   if (mode === 'ready') { doSend(); } else { fire(); }
+});
+
+/* 取消这次：只把电脑状态打回待命，绝不碰输入法。
+   在电脑上自己按快捷键结束了录音、手机却还以为在录时，用这个把状态拉回来。 */
+cancelBtn.addEventListener('click', function(){
+  if (busy || pending) return;
+  startPending();
+  api('/reset', { method: 'POST' })
+    .then(function(r){ if (r.status === 401) { endPending(); canTalk = false; needPair(); throw new Error('auth'); } return r.json(); })
+    .then(function(){
+      setOnline(true);
+      setTimeout(function(){ if (pending) sync(); }, 250);
+    })
+    .catch(function(err){
+      if (err && err.message === 'auth') return;
+      endPending();
+      setOnline(false);
+    });
 });
 
 /* 点击切换自动 / 手动 */
